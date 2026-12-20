@@ -1,9 +1,12 @@
 # PCoin Community Mining Suite
 
-Version: v1.0.8-community.1
+Version: v1.0.8-community.2
 Maintainer: Apoc0052
 
 Independent community release of a PCoin-focused XMRig/XMRigCC mining suite. This is NOT an official PCoin, XMRig, or XMRigCC release.
+
+## Changes in v1.0.8-community.2
+- Fixed the Welcome startup checkbox and Windows logon task handling when the task is missing.
 
 ## Release contents
 - PCoin SOLO, POOL and DUAL mining support.
@@ -32,10 +35,10 @@ The matching application source archive contains the PCoin Miner Terminal and PC
 The modified XMRigCC 3.4.10-dev source and PCoin rx/pcoin modifications are separately documented in the release materials.
 
 ## Release downloads
-Windows package: `PCoin-Community-Mining-Suite-v1.0.8-community.1-Windows.zip`
-SHA-256: `4BBD043CC5B61CE98547429EE17C1DB2DFE4D4945BEB7098C5F9FA5A9A2CBD30`
-Application source: `PCoin-Community-Mining-Suite-v1.0.8-community.1-source.zip`
-SHA-256: `EE79E8B79536A752EFF81A10F9E758E8495B9636ACE4DA402289843D1B409417`
+Windows package: `PCoin-Community-Mining-Suite-v1.0.8-community.2-Windows.zip`
+SHA-256: `6EC1140FD5AB11FCBF0B9433493FA94C775029B026E473B5600EBEFC17BEB598`
+Application source: `PCoin-Community-Mining-Suite-v1.0.8-community.2-source.zip`
+SHA-256: `53BCF0A5E70B72E595C23D1E90868F9F86EBFAADB5674F50D799C9FC69E91AC4`
 
 ## Licensing
 XMRigCC is licensed under GPL-3.0. PCoin is licensed under MIT. Other third-party components retain their respective licenses. See the package licensing files for details.

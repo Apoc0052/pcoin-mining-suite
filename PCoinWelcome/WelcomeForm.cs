@@ -64,45 +64,181 @@ namespace PCoinWelcome
             return output;
         }
 
-        private static bool IsTaskEnabled(string task)
+
+        private static bool TryGetTaskState(string task, out bool enabled)
         {
-            string output = RunSchtasks("/Query", "/TN", task, "/V", "/FO", "LIST");
-            string? line = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .FirstOrDefault(x => x.TrimStart().StartsWith("Scheduled Task State:", StringComparison.OrdinalIgnoreCase));
-            if (line == null) throw new InvalidOperationException("Could not determine whether task " + task + " is enabled.");
-            return line.Split(':', 2)[1].Trim().Equals("Enabled", StringComparison.OrdinalIgnoreCase);
+            var si = new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+
+            si.ArgumentList.Add("/Query");
+            si.ArgumentList.Add("/TN");
+            si.ArgumentList.Add(task);
+            si.ArgumentList.Add("/V");
+            si.ArgumentList.Add("/FO");
+            si.ArgumentList.Add("LIST");
+
+            using var p = Process.Start(si) ??
+                throw new InvalidOperationException("Could not start schtasks.exe.");
+
+            string output = p.StandardOutput.ReadToEnd();
+            string error = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+
+            if (p.ExitCode != 0)
+            {
+                string message = error + " " + output;
+
+                if (message.Contains("cannot find", StringComparison.OrdinalIgnoreCase) ||
+                    message.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
+                    message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+                {
+                    enabled = false;
+                    return false;
+                }
+
+                throw new InvalidOperationException(
+                    string.IsNullOrWhiteSpace(error) ? output : error);
+            }
+
+            string? line = output.Split(new[] { '\r', '\n' },
+                    StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault(x => x.TrimStart().StartsWith(
+                    "Scheduled Task State:", StringComparison.OrdinalIgnoreCase));
+
+            if (line == null)
+                throw new InvalidOperationException(
+                    "Could not determine whether task " + task + " is enabled.");
+
+            enabled = line.Split(':', 2)[1].Trim()
+                .Equals("Enabled", StringComparison.OrdinalIgnoreCase);
+
+            return true;
         }
 
-        private static void SetTaskEnabled(string task, bool enabled) => RunSchtasks("/Change", "/TN", task, enabled ? "/ENABLE" : "/DISABLE");
+        private static bool IsTaskEnabled(string task)
+        {
+            return TryGetTaskState(task, out bool enabled) && enabled;
+        }
 
-        private void ApplyStartupSelection(bool welcomeChanged)
+        private static void SetTaskEnabled(string task, bool enabled)
+        {
+            bool exists = TryGetTaskState(task, out _);
+
+            if (!exists)
+            {
+                if (!enabled) return;
+
+                string root = Directory.GetParent(
+                    AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))
+                    ?.Parent?.FullName ?? AppContext.BaseDirectory;
+
+                string action;
+
+                if (task == WelcomeTask)
+                {
+                    string welcomeExe = Path.Combine(
+                        AppContext.BaseDirectory, "PCoinWelcome.exe");
+
+                    if (!File.Exists(welcomeExe))
+                        throw new FileNotFoundException(
+                            "Welcome executable not found.", welcomeExe);
+
+                    action = "\"" + welcomeExe + "\"";
+                }
+                else if (task == RecoveryTask)
+                {
+                    string script = Path.Combine(
+                        root, "Miner", "PCoin-Startup-Recovery.ps1");
+
+                    if (!File.Exists(script))
+                        throw new FileNotFoundException(
+                            "Mining recovery script not found.", script);
+
+                    string powershell = Path.Combine(
+                        Environment.SystemDirectory,
+                        "WindowsPowerShell", "v1.0", "powershell.exe");
+
+                    action = "\"" + powershell +
+                        "\" -NoProfile -ExecutionPolicy Bypass -File \"" +
+                        script + "\"";
+                }
+                else
+                {
+                    throw new InvalidOperationException(
+                        "Unknown PCoin startup task: " + task);
+                }
+
+                                RunSchtasks(
+                    "/Create", "/F",
+                    "/TN", task,
+                    "/SC", "ONLOGON",
+                    "/TR", action);
+            }
+            else
+            {
+                RunSchtasks("/Change", "/TN", task,
+                    enabled ? "/ENABLE" : "/DISABLE");
+            }
+        }
+
+                       private void ApplyStartupSelection(bool welcomeChanged)
         {
             if (updatingStartupOptions) return;
-            bool w = welcomeStartup.Checked, r = miningResumeStartup.Checked;
+
+            bool w = welcomeStartup.Checked;
+            bool r = miningResumeStartup.Checked;
+
             try
             {
                 _ = IsTaskEnabled(WelcomeTask);
                 _ = IsTaskEnabled(RecoveryTask);
+
                 if (welcomeChanged && w) r = false;
                 else if (!welcomeChanged && r) w = false;
+
                 if (!w) SetTaskEnabled(WelcomeTask, false);
                 if (!r) SetTaskEnabled(RecoveryTask, false);
                 if (w) SetTaskEnabled(WelcomeTask, true);
                 if (r) SetTaskEnabled(RecoveryTask, true);
+
                 updatingStartupOptions = true;
                 welcomeStartup.Checked = w;
                 miningResumeStartup.Checked = r;
                 updatingStartupOptions = false;
-                status.Text = w ? "Welcome page will open at Windows sign-in." : r ? "Mining session will resume at Windows sign-in." : "Automatic startup is disabled.";
+
+                status.Text = w
+                    ? "Welcome page will open at Windows sign-in."
+                    : r
+                        ? "Mining session will resume at Windows sign-in."
+                        : "Automatic startup is disabled.";
             }
             catch (Exception ex)
             {
                 updatingStartupOptions = true;
-                try { welcomeStartup.Checked = IsTaskEnabled(WelcomeTask); miningResumeStartup.Checked = IsTaskEnabled(RecoveryTask); }
-                catch { welcomeStartup.Checked = false; miningResumeStartup.Checked = false; }
+                try
+                {
+                    welcomeStartup.Checked = IsTaskEnabled(WelcomeTask);
+                    miningResumeStartup.Checked = IsTaskEnabled(RecoveryTask);
+                }
+                catch
+                {
+                    welcomeStartup.Checked = false;
+                    miningResumeStartup.Checked = false;
+                }
+
                 updatingStartupOptions = false;
                 status.Text = "Could not update startup settings.";
-                MessageBox.Show("Could not update the Windows startup tasks:\n" + ex.Message, "PCoin Startup Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(
+                    "Could not update the Windows startup tasks:\n" + ex.Message,
+                    "PCoin Startup Settings",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
             }
         }
 
